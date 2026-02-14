@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Device Inspector — demo</title>
+<style>
+  body{font-family:Inter,Arial,Helvetica,sans-serif;background:#0b1220;color:#e6eef6;padding:18px}
+  .wrap{max-width:1000px;margin:0 auto}
+  h1{margin:6px 0 14px}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:18px}
+  .card{background:#0f1724;padding:14px;border-radius:12px;border:1px solid rgba(255,255,255,0.03)}
+  pre{white-space:pre-wrap;font-size:13px;color:#cfe7f0}
+  button{background:#06b6d4;border:none;padding:8px 10px;border-radius:8px;cursor:pointer;color:#07212a;margin:6px 6px 6px 0}
+  .small{color:#94a3b8;font-size:13px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Device Inspector — aplikacja demo</h1>
+    <div class="small">Zbiera informacje dostępne w przeglądarce. Kliknij przyciski, aby udzielić uprawnień (kamera/mikrofon, lokalizacja, Bluetooth, USB).</div>
+
+    <div style="height:16px;"></div>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <h2>Podstawowe</h2>
+          <pre id="basic">Ładowanie…</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h2>Przeglądarka / UserAgent</h2>
+          <pre id="ua">Ładowanie…</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h2>WebGL (GPU)</h2>
+          <pre id="webgl">Ładowanie…</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h2>Sieć</h2>
+          <pre id="network">Ładowanie…</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h2>Bateria</h2>
+          <pre id="battery">Ładowanie…</pre>
+        </div>
+
+      </div>
+
+      <aside>
+        <div class="card">
+          <h3>Urządzenia multimedialne</h3>
+          <div class="small">By zobaczyć nazwy urządzeń (np. nazwy kamer) przeglądarka może wymagać pozwolenia na użycie kamery/mikrofonu — kliknij <b>Poproś o dostęp</b>.</div>
+          <div style="margin-top:8px">
+            <button id="permMedia">Poproś o dostęp (kamera/mikrofon)</button>
+            <button id="listDevices">Wypisz urządzenia</button>
+          </div>
+          <pre id="devices">Brak danych</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Lokalizacja</h3>
+          <div style="margin-bottom:8px" class="small">Kliknij, aby poprosić o lokalizację.</div>
+          <button id="getGeo">Pobierz lokalizację</button>
+          <pre id="geo">Brak danych</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Bluetooth / USB (opcjonalnie)</h3>
+          <div class="small">Te API wymagają wyboru urządzenia w okienku przeglądarki.</div>
+          <div style="margin-top:8px">
+            <button id="btScan">Skanuj Bluetooth</button>
+            <button id="usbScan">Poproś o urządzenie USB</button>
+          </div>
+          <pre id="btusb">Brak danych</pre>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <h3>Inne</h3>
+          <div class="small">Informacje dodatkowe i diagnostyka.</div>
+          <pre id="other">Ładowanie…</pre>
+        </div>
+      </aside>
+    </div>
+
+    <footer style="margin-top:14px;color:#94a3b8">Uwaga: aplikacja działa lokalnie. Nie wysyła danych nigdzie — jeżeli chcesz, mogę dodać opcję zapisu JSON.</footer>
+  </div>
+
+<script>
+  // Pomocnicze
+  const set = (id, v) => document.getElementById(id).textContent = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+
+  // Podstawowe informacje
+  const basicInfo = () => {
+    const nav = navigator;
+    const scr = screen;
+    const info = {
+      platform: nav.platform || null,
+      userAgent: nav.userAgent || null,
+      language: nav.language || nav.languages,
+      vendor: nav.vendor || null,
+      deviceMemoryGB: nav.deviceMemory || 'n/a',
+      logicalProcessors: nav.hardwareConcurrency || 'n/a',
+      online: nav.onLine,
+      cookiesEnabled: nav.cookieEnabled,
+      doNotTrack: nav.doNotTrack,
+      screenWidth: scr.width,
+      screenHeight: scr.height,
+      pixelRatio: window.devicePixelRatio || 1,
+      colorDepth: scr.colorDepth,
+      viewport: { w: Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0), h: Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0) }
+    };
+    set('basic', info);
+  };
+
+  // UserAgent + parsed info (proste rozpoznanie)
+  const uaInfo = () => {
+    const ua = navigator.userAgent || '';
+    // proste heurystyki
+    const isMobile = /Mobi|Android|iPhone|iPad/i.test(ua);
+    const os = (() => {
+      if (/Windows NT 10.0/i.test(ua)) return 'Windows 10+';
+      if (/Windows NT/i.test(ua)) return 'Windows';
+      if (/Android/i.test(ua)) return 'Android';
+      if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
+      if (/Mac OS X/i.test(ua)) return 'macOS';
+      if (/Linux/i.test(ua)) return 'Linux';
+      return 'Nieznany';
+    })();
+    set('ua', {ua, isMobile, os});
+  };
+
+  // WebGL info (renderer) - wymaga rozszerzenia debug_renderer_info
+  const webglInfo = () => {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      if(!gl) { set('webgl','Brak akceleracji WebGL lub zablokowane'); return; }
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      const vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+      const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      set('webgl', {vendor, renderer, glVersion: gl.getParameter(gl.VERSION)});
+    } catch(e){ set('webgl', 'Błąd: ' + e.message) }
+  };
+
+  // Network info (navigator.connection)
+  const networkInfo = () => {
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null;
+    if(conn){
+      set('network', {
+        effectiveType: conn.effectiveType,
+        downlink: conn.downlink,
+        rtt: conn.rtt,
+        saveData: conn.saveData || false
+      });
+    } else set('network','Brak wsparcia API Network Information w tej przeglądarce');
+  };
+
+  // Battery API
+  const batteryInfo = async () => {
+    if('getBattery' in navigator){
+      try{
+        const b = await navigator.getBattery();
+        const data = {charging:b.charging, level:b.level, chargingTime:b.chargingTime, dischargingTime:b.dischargingTime};
+        set('battery', data);
+        // odświeżanie przy zmianach
+        b.addEventListener('chargingchange', ()=> set('battery',{...data, charging:b.charging}));
+      }catch(e){ set('battery','Błąd: '+e.message) }
+    } else set('battery','API Battery nieobsługiwane w przeglądarce');
+  };
+
+  // Urządzenia multimediialne (kamera/mikrofon)
+  const listMediaDevices = async (requirePermission=false) => {
+    try {
+      if(requirePermission){
+        // Uzyskujemy permission by móc zobaczyć etykiety urządzeń w niektórych przeglądarkach
+        await navigator.mediaDevices.getUserMedia({ audio: true, video: true }).catch(()=>{/* jeśli odrzucone, dalej spróbujemy enumerateDevices */});
+      }
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const out = list.map(d => ({kind: d.kind, label: d.label || 'brak etykiety (bez zgody)', deviceId: d.deviceId, groupId: d.groupId}));
+      set('devices', out);
+    } catch(e) {
+      set('devices', 'Błąd: ' + e.message);
+    }
+  };
+
+  // Geolokalizacja
+  const getGeo = () => {
+    if(!navigator.geolocation){ set('geo', 'Geolokalizacja niedostępna'); return; }
+    navigator.geolocation.getCurrentPosition(
+      pos => set('geo', {lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy_m: pos.coords.accuracy}),
+      err => set('geo', {error: err.message, code: err.code}),
+      {enableHighAccuracy:false, timeout:10000}
+    );
+  };
+
+  // Bluetooth (requestDevice)
+  const btScan = async () => {
+    if(!navigator.bluetooth){ set('btusb','Bluetooth Web API niedostępne (przeglądarka/ustawienia)'); return; }
+    try{
+      const device = await navigator.bluetooth.requestDevice({acceptAllDevices:true});
+      set('btusb', {name: device.name, id: device.id, uuids: device.uuids});
+    } catch(e){ set('btusb','Anulowano lub błąd: ' + e.message) }
+  };
+
+  // USB (requestDevice)
+  const usbScan = async () => {
+    if(!navigator.usb){ set('btusb','WebUSB niedostępne w tej przeglądarce'); return; }
+    try{
+      const device = await navigator.usb.requestDevice({ filters: [] }); // puste filtry => okienko z wszystkimi urządzeniami
+      set('btusb', {usbProductName: device.productName, vendorId: device.vendorId, productId: device.productId});
+    } catch(e){ set('btusb','Anulowano lub błąd: ' + e.message) }
+  };
+
+  // Inne info diagnostyczne
+  const otherInfo = () => {
+    set('other', {
+      cookies: navigator.cookieEnabled,
+      serviceWorker: !!navigator.serviceWorker,
+      mimeTypes: Array.from(navigator.mimeTypes || []).map(m=>m.type).slice(0,20)
+    });
+  };
+
+  // Hooki przycisków
+  document.getElementById('permMedia').addEventListener('click', ()=> listMediaDevices(true));
+  document.getElementById('listDevices').addEventListener('click', ()=> listMediaDevices(false));
+  document.getElementById('getGeo').addEventListener('click', getGeo);
+  document.getElementById('btScan').addEventListener('click', btScan);
+  document.getElementById('usbScan').addEventListener('click', usbScan);
+
+  // Inicjalizacja
+  basicInfo(); uaInfo(); webglInfo(); networkInfo(); batteryInfo(); otherInfo();
+  // renderuj listę urządzeń (bez proszenia o uprawnienia)
+  if(navigator.mediaDevices) listMediaDevices(false);
+
+  // Opcjonalnie: umożliwienie zapisania JSON z danymi
+  function collectAllData(){
+    return {
+      basic: JSON.parse(document.getElementById('basic').textContent || '{}'),
+      ua: JSON.parse(document.getElementById('ua').textContent || '{}'),
+      webgl: JSON.parse(document.getElementById('webgl').textContent || '{}'),
+      network: (()=>{ try{return JSON.parse(document.getElementById('network').textContent)}catch(e){return document.getElementById('network').textContent}})(),
+      battery: (()=>{ try{return JSON.parse(document.getElementById('battery').textContent)}catch(e){return document.getElementById('battery').textContent}})(),
+      devices: (()=>{ try{return JSON.parse(document.getElementById('devices').textContent)}catch(e){return document.getElementById('devices').textContent}})(),
+      geo: (()=>{ try{return JSON.parse(document.getElementById('geo').textContent)}catch(e){return document.getElementById('geo').textContent}})(),
+      other: (()=>{ try{return JSON.parse(document.getElementById('other').textContent)}catch(e){return document.getElementById('other').textContent}})()
+    };
+  }
+
+  // (opcjonalne) dodaj skrót klawiszowy do zapisu json (ctrl+s) — nie nadpisuje strony
+  window.addEventListener('keydown', (e)=>{
+    if(e.ctrlKey && e.key === 's'){
+      e.preventDefault();
+      const data = collectAllData();
+      const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'device-info.json'; a.click();
+    }
+  });
+
+</script>
+</body>
+</html>
